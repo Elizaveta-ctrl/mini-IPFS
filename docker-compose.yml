@@ -1,0 +1,146 @@
+services:
+  postgres-node-1:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mini_ipfs # имя базы данных
+      POSTGRES_USER: mini_ipfs # пользователь базы данных
+      POSTGRES_PASSWORD: mini_ipfs_password # пароль
+    volumes:
+      - postgres-node-1-data:/var/lib/postgresql/data # подключение постоянного хранилища
+    healthcheck: # проверка, что бд готова принимать подключения
+      test: ["CMD-SHELL", "pg_isready -U mini_ipfs -d mini_ipfs"]
+      interval: 5s # как часто выполняется проверка
+      timeout: 3s # сколько ждать ответа
+      retries: 10 # сколько неудачных проверок допускается
+    restart: unless-stopped # перезапускает контейнер при сбое, если он не был остановлен вручную
+
+  postgres-node-2:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mini_ipfs
+      POSTGRES_USER: mini_ipfs
+      POSTGRES_PASSWORD: mini_ipfs_password
+    volumes:
+      - postgres-node-2-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mini_ipfs -d mini_ipfs"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  postgres-node-3:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mini_ipfs
+      POSTGRES_USER: mini_ipfs
+      POSTGRES_PASSWORD: mini_ipfs_password
+    volumes:
+      - postgres-node-3-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U mini_ipfs -d mini_ipfs" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  ipfs-node-1:
+    build: . # Собрать докер образ из Dockerfile в текущей папке
+    command: uvicorn ipfs_node.main:app --host 0.0.0.0 --port 8000 # Запустить FastAPI-приложение
+    environment:
+      DATABASE_URL: postgresql://mini_ipfs:mini_ipfs_password@postgres-node-1:5432/mini_ipfs
+      REGISTRY_URL: http://registry:8000
+      IPFS_NODE_URL: http://ipfs-node-1:8000
+      IPFS_CHUNK_SIZE: 262144
+    ports:
+      - "8001:8000"
+    depends_on: # Дождаться готовности бд и Registry
+      postgres-node-1:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  ipfs-node-2:
+    build: .
+    command: uvicorn ipfs_node.main:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: postgresql://mini_ipfs:mini_ipfs_password@postgres-node-2:5432/mini_ipfs
+      REGISTRY_URL: http://registry:8000
+      IPFS_NODE_URL: http://ipfs-node-2:8000
+      IPFS_CHUNK_SIZE: 262144
+    ports:
+      - "8002:8000"
+    depends_on:
+      postgres-node-2:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  ipfs-node-3:
+    build: .
+    command: uvicorn ipfs_node.main:app --host 0.0.0.0 --port 8000
+    environment:
+      DATABASE_URL: postgresql://mini_ipfs:mini_ipfs_password@postgres-node-3:5432/mini_ipfs
+      REGISTRY_URL: http://registry:8000
+      IPFS_NODE_URL: http://ipfs-node-3:8000
+      IPFS_CHUNK_SIZE: 262144
+    ports:
+      - "8005:8000"
+    depends_on:
+      postgres-node-3:
+        condition: service_healthy
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  uploader:
+    build: .
+    command: uvicorn uploader.api:app --host 0.0.0.0 --port 8000
+    environment:
+      IPFS_NODE_URL: http://ipfs-node-1:8000
+      UPLOADER_OUTPUT_DIR: /artifacts
+    ports:
+      - "8003:8000"
+    volumes:
+      - ./artifacts:/artifacts
+    depends_on:
+      ipfs-node-1:
+        condition: service_healthy
+      ipfs-node-2:
+        condition: service_healthy
+    profiles:
+      - tools
+
+  registry:
+    build: .
+    command: uvicorn registry.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8004:8000"
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-node-1-data:
+  postgres-node-2-data:
+  postgres-node-3-data:
